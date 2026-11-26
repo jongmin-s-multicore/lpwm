@@ -25,7 +25,7 @@ STEPS = [1, 2, 4, 8, 12]
 
 
 def load(eval_dir, tag):
-    return {s: np.load(f"{eval_dir}/{tag}/parts/{s}.npz", allow_pickle=True) for s in SIZES}
+    return {s: np.load(f"{eval_dir}/{tag}/parts/{s}.npz", allow_pickle=False) for s in SIZES}
 
 
 def cells(values, fmt="{:.3f}"):
@@ -111,7 +111,7 @@ if __name__ == "__main__":
     eval_dir, tags = sys.argv[1], sys.argv[2:]
     if not Path(DINO).exists():
         raise SystemExit(f"{DINO} not found: get reference/dino_wm_ind_only_eval.npz from the Hugging Face repo hanbin5/lpwm-cloth-sim (same path)")
-    dino = np.load(DINO, allow_pickle=True)
+    dino = np.load(DINO, allow_pickle=False)
     all_parts = {t: load(eval_dir, t) for t in tags}
     print(f"## {eval_dir}: {', '.join(tags)}\n")
     same_episodes(all_parts[tags[-1]], dino)

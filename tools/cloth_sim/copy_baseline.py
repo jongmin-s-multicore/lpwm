@@ -30,7 +30,7 @@ def main(config_path, part_dir):
     rows = {}
     for size in SIZES:
         ds = ClothSimVideo(config["root"], mode="test", sample_length=N_MODEL, image_size=config["image_size"], size=size)
-        part = np.load(f"{part_dir}/parts/{size}.npz", allow_pickle=True)
+        part = np.load(f"{part_dir}/parts/{size}.npz", allow_pickle=False)
         E = len(ds)
         px = np.zeros((E, N_MODEL))
         iou = np.full((E, N_MODEL), np.nan)
