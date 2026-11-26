@@ -153,16 +153,17 @@ EVAL_EXTRA="--batch_size 2" bash tools/cloth_sim/eval_last3.sh runs/ddp_s0
 
 # our checkpoints from Hugging Face
 huggingface-cli download hanbin5/lpwm-cloth-sim --local-dir lpwm-cloth-sim
-EVAL_EXTRA="--batch_size 2 --dino_npz lpwm-cloth-sim/reference/dino_wm_ind_only_eval.npz" bash tools/cloth_sim/eval_last3.sh lpwm-cloth-sim eval_out
+mkdir -p reference && cp lpwm-cloth-sim/reference/dino_wm_ind_only_eval.npz reference/
+EVAL_EXTRA="--batch_size 2" bash tools/cloth_sim/eval_last3.sh lpwm-cloth-sim lpwm-cloth-sim_reeval
 ```
 
-The evaluation writes `judgement.json` and `judgement.md` (P, P_ED, d, u, the class and the comparison with DINO-WM), and for every checkpoint `eval_summary.json`, `parts/<size>.npz` and videos of three episodes per size. The comparison with DINO-WM reads `reference/dino_wm_ind_only_eval.npz`, which is in the Hugging Face repository. Without that file the judgement is made without the comparison.
+The evaluation writes `judgement.json` and `judgement.md` (P, P_ED, d, u, the class and the comparison with DINO-WM), and for every checkpoint `eval_summary.json`, `parts/<size>.npz` and videos of three episodes per size. The comparison with DINO-WM reads `reference/dino_wm_ind_only_eval.npz`. The file is in the Hugging Face repository and the `cp` line above puts it in place. Without it the judgement is made without the comparison. The downloaded folder holds the outputs of our evaluation in `eval_epoch0092_last3/`, so the command gives a new output folder.
 
-The tables of this README that are not in `judgement.md` come from two scripts. Both read the outputs of the evaluation.
+The tables of this README that are not in `judgement.md` come from two scripts. Both read the outputs of an evaluation. `extra_tables.py` also reads the reference file, and `copy_baseline.py` reads the frame cache.
 
 ```bash
-python tools/cloth_sim/extra_tables.py <eval dir> epoch_0090 epoch_0091 epoch_0092      # IoU per size, values per step
-python tools/cloth_sim/copy_baseline.py <run dir>/hparams.json <eval dir>/epoch_0092     # the copy baseline
+python tools/cloth_sim/extra_tables.py lpwm-cloth-sim/eval_epoch0092_last3 epoch_0090 epoch_0091 epoch_0092      # IoU per size, values per step
+python tools/cloth_sim/copy_baseline.py lpwm-cloth-sim/hparams.json lpwm-cloth-sim/eval_epoch0092_last3/epoch_0092     # the copy baseline
 ```
 
 ## Files of this branch
