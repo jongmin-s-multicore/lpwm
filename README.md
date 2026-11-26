@@ -1,3 +1,184 @@
+# LPWM on cloth_sim: does the rollout keep a cloth size it was not trained on?
+
+This is the branch `hanbin5/cloth-sim` of our fork. LPWM is trained on one cloth size of the cloth_sim data (Cloth Move) and tested on nine sizes. The model code is the authors' ([taldatech/lpwm](https://github.com/taldatech/lpwm)), and their README follows [below](#lpwm) unchanged. This branch adds a dataset class for cloth_sim, a training entry point that writes a checkpoint per epoch and can resume, and the size evaluation.
+
+![Real and LPWM rollout at three cloth sizes](assets/cloth_sim/sizes_026_100_248_steps_0_4_8_12_ep01.png)
+
+Rows are the cloth sizes 0.26x, 1.00x (the training size) and 2.48x. Columns are rollout steps 0, 4, 8 and 12. Each cell is Real | LPWM. The model gets frame 0 and the 12 actions. The same episode as a video:
+
+![The same rollouts as a video](assets/cloth_sim/sizes_026_100_248_ep01.gif)
+
+- Checkpoints and evaluation outputs: https://huggingface.co/hanbin5/lpwm-cloth-sim
+- Data: https://huggingface.co/datasets/hanbin5/cloth-sim
+
+## Question and measure
+
+LPWM encodes a frame into particles, and every particle has its own position and scale. The question is whether a model trained on cloths of one size keeps the size of a smaller or a larger cloth when it rolls out 12 steps from one frame.
+
+- Training data: 1,800 episodes of the 1.00x cloth. Test: 100 episodes for each of nine sizes (area 0.26x, 0.40x, 0.60x, 0.80x, 1.00x, 1.25x, 1.60x, 2.00x, 2.48x). Only the cloth size differs between the sizes.
+- Rollout: the model gets frame 0 and the 12 ground-truth actions and predicts 12 frames. The latent actions of the future steps are the mean of the latent policy.
+- Cloth pixels are counted with a colour mask on the 128 x 128 frames, the same way for Real and for the prediction.
+- P is the number of cloth pixels of the rollout over steps 1 to 12 divided by that of Real. P_ED is the same ratio for encoding and decoding the real frames, without dynamics.
+- d = ln(Real pixels of that size / Real pixels of the training size) and u = −ln(P / P_ED) / d. u = 0 means the rollout keeps the size of the cloth. u = 1 means it draws the training size.
+- Class of a size, from the last three epoch checkpoints and the 95 % episode bootstrap intervals of u: "keeps" if every u and every upper end is at most 1/3, "pulls" if every u and every lower end is at least 2/3, "partly pulls" if every u and every interval lies between 1/3 and 2/3, "undecided" otherwise. A size is not judged if P_ED is outside 0.90 to 1.10. The judged sizes are 0.26x and 2.48x. The rule was written before the values were seen.
+- DINO-WM: three runs of our DINO-WM reproduction trained on the same 1.00x data, measured on the same test episodes at their own resolution. If every u of LPWM is below the smallest u of DINO-WM the size is "less pulled than DINO-WM", if every u is above the largest it is "more pulled".
+
+## Result
+
+One run, one seed, 24 hours of training on two GPUs (epochs 0 to 92, 835,200 sequences). The checkpoints are epochs 90, 91 and 92.
+
+| size | checkpoint | P | P_ED | u |
+|---|---|---|---|---|
+| 0.26x | epoch 90 | 2.524 | 1.005 | 0.625 [0.580, 0.673] |
+| 0.26x | epoch 91 | 2.643 | 0.998 | 0.661 [0.616, 0.707] |
+| 0.26x | epoch 92 | 2.722 | 0.997 | 0.682 [0.636, 0.728] |
+| 1.00x (training size) | epoch 90 | 0.988 | 0.998 | |
+| 1.00x (training size) | epoch 91 | 1.021 | 0.998 | |
+| 1.00x (training size) | epoch 92 | 1.015 | 0.996 | |
+| 2.48x | epoch 90 | 0.627 | 0.994 | 0.543 [0.500, 0.594] |
+| 2.48x | epoch 91 | 0.633 | 0.994 | 0.532 [0.490, 0.581] |
+| 2.48x | epoch 92 | 0.630 | 0.990 | 0.533 [0.491, 0.583] |
+
+| size | class | u of LPWM | u of DINO-WM (3 runs) | comparison |
+|---|---|---|---|---|
+| 0.26x | undecided | 0.625, 0.661, 0.682 | 0.312, 0.430, 0.440 | more pulled than DINO-WM |
+| 2.48x | partly pulls | 0.543, 0.532, 0.533 | 0.630, 0.648, 0.652 | less pulled than DINO-WM |
+
+At 0.26x the upper ends of the three intervals are above 2/3 and the lower ends are below 2/3. The size is between "partly pulls" and "pulls", so the class is "undecided".
+
+All nine sizes at epoch 92. "First step" is the cloth pixels of the first predicted frame divided by Real. Copy is the prediction that keeps frame 0 for all 12 steps. IoU is the cloth-mask IoU with Real, the mean over steps 1 to 12.
+
+| size | P_ED | P of LPWM | P of DINO-WM (3 runs) | first step, LPWM | IoU of LPWM | IoU of DINO-WM (3 runs) | IoU of copy |
+|---|---|---|---|---|---|---|---|
+| 0.26x | 0.997 | 2.722 | 1.604 to 1.936 | 1.279 | 0.346 | 0.338 to 0.357 | 0.226 |
+| 0.40x | 0.994 | 1.973 | 1.490 to 1.737 | 1.182 | 0.464 | 0.432 to 0.456 | 0.269 |
+| 0.60x | 0.993 | 1.489 | 1.270 to 1.424 | 1.196 | 0.614 | 0.584 to 0.606 | 0.346 |
+| 0.80x | 0.997 | 1.201 | 1.094 to 1.208 | 1.148 | 0.761 | 0.695 to 0.730 | 0.380 |
+| 1.00x (training size) | 0.996 | 1.015 | 0.962 to 1.014 | 1.006 | 0.843 | 0.766 to 0.793 | 0.397 |
+| 1.25x | 0.991 | 0.863 | 0.841 to 0.888 | 0.877 | 0.769 | 0.684 to 0.728 | 0.426 |
+| 1.60x | 0.992 | 0.754 | 0.723 to 0.744 | 0.845 | 0.653 | 0.550 to 0.582 | 0.455 |
+| 2.00x | 0.993 | 0.706 | 0.642 to 0.644 | 0.830 | 0.607 | 0.461 to 0.484 | 0.493 |
+| 2.48x | 0.990 | 0.630 | 0.558 to 0.569 | 0.822 | 0.541 | 0.383 to 0.402 | 0.534 |
+
+Cloth pixels of the prediction divided by Real, per rollout step (epoch 92). "Training size" is the value of a cloth drawn at the training size.
+
+| size | model | step 1 | step 4 | step 8 | step 12 |
+|---|---|---|---|---|---|
+| 0.26x | LPWM | 1.279 | 2.528 | 3.127 | 3.404 |
+| 0.26x | DINO-WM (3 runs) | 0.999 to 1.104 | 1.469 to 1.738 | 1.789 to 2.239 | 1.843 to 2.510 |
+| 0.26x | training size | 3.786 | 3.958 | 4.582 | 4.845 |
+| 2.48x | LPWM | 0.822 | 0.673 | 0.575 | 0.482 |
+| 2.48x | DINO-WM (3 runs) | 0.672 to 0.727 | 0.605 to 0.614 | 0.511 to 0.537 | 0.425 to 0.439 |
+| 2.48x | training size | 0.405 | 0.424 | 0.435 | 0.427 |
+
+- Encoding and decoding keeps every size (P_ED 0.990 to 1.005). The size changes in the dynamics. The first predicted frame is 1.28 times Real at 0.26x and 0.82 times Real at 2.48x.
+- The change grows with the steps. At step 12 the 2.48x cloth is 0.48 of Real, and a cloth of the training size would be 0.43.
+- More training did not lower u. After 6 hours (epochs 21 to 23, 214,200 sequences) u was 0.589, 0.638, 0.642 at 0.26x and 0.529, 0.515, 0.519 at 2.48x.
+- Compared with DINO-WM, LPWM pulls the small cloth more and the large cloth less. At 2.48x the difference is in the first steps. At step 12 both are near the training size.
+- At the training size the rollout IoU of LPWM (0.843 to 0.850 over the three checkpoints) is above that of DINO-WM (0.766 to 0.793). At 2.48x the IoU of LPWM equals that of the copy within 0.014, and that of DINO-WM is below the copy.
+- Limits: LPWM is one seed. The cloth size has one value in the training data, so this tests an attribute that the model never saw vary, and it does not test whether a model learned a law of the size. The validation loss was lowest at epoch 29 (1.998) and is 2.258 at epoch 92, and the judgement uses the last three checkpoints as the rule says. DINO-WM differs in model, resolution and amount of training.
+
+## How the data enters the model
+
+| item | value |
+|---|---|
+| frames | model frame k is raw frame o + 5k, k = 0..12 (13 frames). Training uses the offsets o = 0..4, validation and test use o = 0 |
+| resolution | 512 to 128 with `cv2.INTER_AREA`, RGB in [0, 1] |
+| sequences | training 1,800 episodes x 5 offsets = 9,000, validation 200, test 100 per size |
+| split | the 2,000 episodes of `ind_train` are split 1,800 / 200 with `torch.randperm(2000)` at seed 42, the same episodes as in our DINO-WM runs |
+| action | raw dimensions [0, 1, 2, 4, 5, 6] of 8. The action of model step t is the five raw actions o + 5t .. o + 5t + 4, 30 dimensions. Normalized with the mean and std of the 1,800 training episodes |
+| test | the 100 episodes of `<size>_test`, o = 0, the same normalization |
+
+`configs/cloth_sim.json` is the authors' `configs/panda.json` with these changes. Everything else is the same (MSE reconstruction, the KL weights, 25 particles, the transformer sizes, learning rate 8e-5).
+
+| key | panda | cloth_sim |
+|---|---|---|
+| `ds` | panda | cloth_sim |
+| `n_views` | 2 | 1 |
+| `action_condition`, `action_dim` | false, 3 | true, 30 |
+| `image_goal_condition` | true | false |
+| `timestep_horizon` | 10 | 12 |
+| `cond_steps`, `animation_horizon` | 2, 60 | 1, 12 |
+| `use_ep_done_mask` | true | false |
+| `num_epochs` | 1500 | 100 (our run had 200 and was stopped after 24 hours, at epoch 92) |
+
+## GPU memory
+
+Measured on RTX 3090 Ti and RTX 3090 (24 GB each), peak of nvidia-smi.
+
+| setting | GPU memory |
+|---|---|
+| training, 1 GPU, batch 1 | 8,948 MiB |
+| training, 1 GPU, batch 2 | 16,042 MiB |
+| training, 1 GPU, batch 3 | 22,170 MiB |
+| training, 2 GPUs, global batch 2 (1 per GPU) | 9,368 MiB per GPU |
+| training, 2 GPUs, global batch 4 (2 per GPU) | 18,258 MiB per GPU in a short test, 19,199 MiB and 17,119 MiB over the 24 hours |
+| training, 2 GPUs, global batch 6 (3 per GPU) | out of memory |
+| evaluation, `--batch_size 2` | 4,751 MiB |
+| evaluation, `--batch_size 10` (the default) | more than 23,500 MiB |
+
+With 2 GPUs and global batch 4 an epoch of 9,000 sequences takes about 915 seconds with its validation. The evaluation of three checkpoints on nine sizes takes about 22 minutes on one GPU.
+
+## Run it
+
+All commands run in the repository root with the environment of `requirements.txt`. We used Python 3.10, torch 2.6.0 and accelerate 1.5.
+
+Data and frame cache:
+
+```bash
+huggingface-cli download hanbin5/cloth-sim --repo-type dataset --local-dir data/cloth_sim --include "ind_train/*" "*_test/*"
+python -m datasets.cloth_sim_ds build --workers 6
+```
+
+The first command gets the training split of the 1.00x cloth and the nine test splits. The second decodes the videos once into a cache of 128 x 128 frames (6.5 GB, in `cache/cloth_sim`). Training and evaluation read only the cache. `CLOTH_SIM_ROOT` and `CLOTH_SIM_CACHE` change the two folders.
+
+Training:
+
+```bash
+# 2 GPUs, the setting of our run
+CUDA_VISIBLE_DEVICES=0,1 accelerate launch --config_file accel_conf_2gpu.yml train_lpwm_accelerate.py -d configs/cloth_sim.json \
+  --log_root runs --run_name ddp_s0 --seed 0 --global_batch_size 4 --ckpt_every 1 --num_workers 4 --ddp_timeout_s 1800
+
+# 1 GPU with 24 GB (global batch 4 does not fit on one such GPU)
+CUDA_VISIBLE_DEVICES=0 python train_lpwm.py -d configs/cloth_sim.json --log_root runs --run_name gpu1_s0 --seed 0 --global_batch_size 2 --ckpt_every 1
+```
+
+A run writes `runs/<run_name>/checkpoints/epoch_NNNN.pth` after every epoch. To continue a stopped run, add `--resume auto` to the same command. With the same global batch, one and two GPUs see the same data at every step.
+
+Evaluation:
+
+```bash
+# the last three epoch checkpoints of a run
+EVAL_EXTRA="--batch_size 2" bash tools/cloth_sim/eval_last3.sh runs/ddp_s0
+
+# our checkpoints from Hugging Face
+huggingface-cli download hanbin5/lpwm-cloth-sim --local-dir lpwm-cloth-sim
+EVAL_EXTRA="--batch_size 2 --dino_npz lpwm-cloth-sim/reference/dino_wm_ind_only_eval.npz" bash tools/cloth_sim/eval_last3.sh lpwm-cloth-sim eval_out
+```
+
+The evaluation writes `judgement.json` and `judgement.md` (P, P_ED, d, u, the class and the comparison with DINO-WM), and for every checkpoint `eval_summary.json`, `parts/<size>.npz` and videos of three episodes per size. The comparison with DINO-WM reads `reference/dino_wm_ind_only_eval.npz`, which is in the Hugging Face repository. Without that file the judgement is made without the comparison.
+
+The tables of this README that are not in `judgement.md` come from two scripts. Both read the outputs of the evaluation.
+
+```bash
+python tools/cloth_sim/extra_tables.py <eval dir> epoch_0090 epoch_0091 epoch_0092      # IoU per size, values per step
+python tools/cloth_sim/copy_baseline.py <run dir>/hparams.json <eval dir>/epoch_0092     # the copy baseline
+```
+
+## Files of this branch
+
+| file | content |
+|---|---|
+| `datasets/cloth_sim_ds.py` | the cloth_sim dataset: frame cache, split, actions |
+| `configs/cloth_sim.json`, `configs/cloth_sim_tiny.json`, `configs/cloth_sim_tiny12.json` | the settings of the run and two small configs for tests on CPU |
+| `train_core.py`, `train_lpwm.py`, `train_lpwm_accelerate.py`, `utils/train_ckpt.py`, `utils/train_data.py`, `accel_conf_2gpu.yml` | the authors' training loop with a named run folder, a checkpoint per epoch, resume, and a global batch that gives the same data order on one and two GPUs |
+| `eval/eval_cloth_size.py`, `eval/cloth_measure.py`, `eval/cloth_judgement.py`, `tools/cloth_sim/eval_last3.sh` | the size evaluation and its judgement |
+| `tools/cloth_sim/extra_tables.py`, `tools/cloth_sim/copy_baseline.py` | the other tables of this README |
+| `tools/smoke_cloth_sim.py` | GPU memory and speed per batch size |
+| `datasets/get_dataset.py`, `eval/eval_gen_metrics.py` | changes to the authors' files: the new dataset name, and a function that builds the model from a config |
+
+---
+
 # lpwm
 
 <p align="center">
