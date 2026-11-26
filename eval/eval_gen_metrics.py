@@ -232,13 +232,8 @@ def eval_dlp_im_metric(model, device, config, val_mode='val', eval_dir='./',
     return results
 
 
-def load_dlp_from_config(conf_path, ckpt_path=None, model_type='gddlp'):
-    # load config
-    try:
-        config = get_config(conf_path)
-    except FileNotFoundError:
-        raise SystemExit("config file not found")
-    # hparams = config  # to save a copy of the hyper-parameters
+def build_dlp_from_config(config, model_type='gddlp'):
+    """the DLP / LPWM model of a config dict (same arguments as the one in train_lpwm.py; split off from load_dlp_from_config so that train_core.py builds its model here)"""
     ch = config['ch']  # image channels
     image_size = config['image_size']
     n_views = config.get('n_views', 1)
@@ -398,6 +393,16 @@ def load_dlp_from_config(conf_path, ckpt_path=None, model_type='gddlp'):
                 language_max_len=language_max_len,  # maximum tokens per prompt
                 img_goal_condition=img_goal_condition,  # condition the future on image goal
                 )
+    return model
+
+
+def load_dlp_from_config(conf_path, ckpt_path=None, model_type='gddlp'):
+    # load config
+    try:
+        config = get_config(conf_path)
+    except FileNotFoundError:
+        raise SystemExit("config file not found")
+    model = build_dlp_from_config(config, model_type)
     if ckpt_path is not None:
         try:
             model.load_state_dict(torch.load(ckpt_path, map_location=torch.device('cpu'), weights_only=False))
